@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monsoon Banner — Tactics of the Flooded Ford</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: radial-gradient(1200px 700px at 20% -10%, #2e5e4e 0%, #17352e 45%, #0b1f22 100%);
+    color: #f3ead2; min-height: 100vh; padding: 18px;
+  }
+  header { max-width: 1180px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: end; }
+  h1 { font-size: 34px; letter-spacing: 1px; color: #ffd97a; text-shadow: 0 2px 0 #6b4a12; }
+  h1 small { display: block; font-size: 14px; color: #cfe3d4; letter-spacing: 3px; font-weight: normal; }
+  .badge { background: #123c33; border: 1px solid #d9a441; color: #ffd97a; padding: 8px 14px; border-radius: 999px; font-size: 15px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 648px 1fr; gap: 16px; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 78px); grid-template-rows: repeat(6, 78px);
+    gap: 4px; background: #0a2721; padding: 10px; border-radius: 16px;
+    border: 2px solid #d9a441; box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+  .tile { position: relative; border-radius: 10px; cursor: pointer; overflow: hidden; border: 1px solid rgba(0,0,0,.35); }
+  .tile .terr { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; opacity: .55; }
+  .t-plain { background: linear-gradient(145deg, #7fae56, #5d8a3e); }
+  .t-forest { background: linear-gradient(145deg, #2f6b3a, #1e4d2a); }
+  .t-hill { background: linear-gradient(145deg, #b08d57, #8a6a3d); }
+  .t-river { background: linear-gradient(145deg, #2b7fb8, #175d8f); }
+  .t-bridge { background: repeating-linear-gradient(90deg, #a9743f 0 12px, #8a5a2e 12px 24px); }
+  .t-fort { background: linear-gradient(145deg, #c9a24b, #96702a); }
+  .tile.move::after { content: ''; position: absolute; inset: 6px; border: 3px solid #ffe27a; border-radius: 8px; background: rgba(255,226,122,.28); }
+  .tile.target::after { content: ''; position: absolute; inset: 6px; border: 3px solid #ff5a4e; border-radius: 8px; background: rgba(255,90,78,.30); }
+  .tile.heal::after { content: '✚'; position: absolute; inset: 4px; border: 5px solid #2eff6a; border-radius: 8px; background: rgba(46,255,106,.35); color: #063d16; font-size: 22px; font-weight: bold; display: grid; place-items: start end; padding: 2px 6px; }
+  .tile.selected { outline: 4px solid #ffffff; outline-offset: -4px; }
+  .tile.cursor { outline: 3px dashed #ffd97a; outline-offset: -7px; }
+  .unit {
+    position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%);
+    width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 30px; color: #fff; border: 3px solid #fff3; z-index: 2;
+    box-shadow: 0 6px 14px rgba(0,0,0,.5); transition: transform .18s ease;
+  }
+  .unit.player { background: radial-gradient(circle at 35% 30%, #4da3ff, #1450a0); }
+  .unit.enemy { background: radial-gradient(circle at 35% 30%, #ff7a5c, #a01e14); }
+  .unit.done { filter: grayscale(.75) brightness(.75); }
+  .unit:hover { transform: translate(-50%, -56%) scale(1.06); }
+  .hpbar { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 8px; background: #0009; border-radius: 99px; z-index: 3; }
+  .hpbar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #57e389, #b6f09a); }
+  .hpbar.low i { background: linear-gradient(90deg, #ff5a4e, #ffb04e); }
+  .uname { position: absolute; top: 2px; left: 0; right: 0; text-align: center; font-size: 11px; font-weight: bold; color: #fff; text-shadow: 0 1px 3px #000; z-index: 3; }
+  aside { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: rgba(10, 39, 33, .88); border: 1px solid #d9a44188; border-radius: 14px; padding: 14px 16px; }
+  .card h2 { font-size: 17px; color: #ffd97a; letter-spacing: 1px; margin-bottom: 8px; }
+  .score { display: flex; gap: 10px; }
+  .score div { flex: 1; text-align: center; background: #0d2f28; border-radius: 10px; padding: 8px; }
+  .score b { font-size: 24px; display: block; }
+  .score span { font-size: 12px; color: #cfe3d4; }
+  #selInfo { font-size: 15px; line-height: 1.55; min-height: 74px; }
+  #forecast { color: #ffb0a6; font-weight: bold; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    font-family: inherit; font-size: 15px; font-weight: bold; cursor: pointer;
+    border: 1px solid #d9a441; border-radius: 10px; padding: 10px 16px;
+    background: linear-gradient(180deg, #e8b64c, #b9822a); color: #2a1c05;
+  }
+  button.ghost { background: #123c33; color: #f3ead2; }
+  button:hover { filter: brightness(1.1); }
+  #log { font-size: 13.5px; line-height: 1.5; height: 150px; overflow-y: auto; color: #e6dcc0; }
+  #log div:last-child { color: #ffd97a; }
+  .legend { font-size: 13px; line-height: 1.7; color: #cfe3d4; }
+  #overlay {
+    position: fixed; inset: 0; display: none; place-items: center;
+    background: rgba(4, 18, 16, .72); z-index: 10;
+  }
+  #overlay.show { display: grid; }
+  #overlay .box {
+    text-align: center; background: #123c33; border: 2px solid #d9a441;
+    border-radius: 20px; padding: 42px 64px; box-shadow: 0 24px 70px #000;
+  }
+  #overlay h2 { font-size: 46px; color: #ffd97a; margin-bottom: 10px; }
+  #overlay p { margin-bottom: 20px; font-size: 17px; }
+  footer { max-width: 1180px; margin: 12px auto 0; font-size: 13px; color: #9fc3ae; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏴 Monsoon Banner<small>TACTICS OF THE FLOODED FORD</small></h1>
+  <div class="badge" id="phaseBadge">Round 1 · Your move</div>
+</header>
+<main>
+  <section id="board" aria-label="Battle board"></section>
+  <aside>
+    <div class="card score">
+      <div><b id="pAlive">5</b><span>Your units</span></div>
+      <div><b id="eAlive">5</b><span>Raiders</span></div>
+      <div><b id="pHp">0</b><span>Your HP</span></div>
+      <div><b id="eHp">0</b><span>Raider HP</span></div>
+    </div>
+    <div class="card">
+      <h2>⚔ COMMAND</h2>
+      <div id="selInfo">Select a blue unit. Yellow tiles are movement, red rings are attack targets, green rings are allies Tara can heal.</div>
+      <div id="forecast"></div>
+      <div class="btns" style="margin-top:10px">
+        <button id="endTurn">End Turn ▶</button>
+        <button id="waitBtn" class="ghost">Wait</button>
+        <button id="restart" class="ghost">Restart</button>
+        <button id="soundBtn" class="ghost">🔊 Sound</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>📜 BATTLE LOG</h2>
+      <div id="log"></div>
+    </div>
+    <div class="card legend">
+      <h2>🗺 TERRAIN</h2>
+      🌲 Forest +1 DEF, 15% avoid · ⛰ Hill +1 DEF, 10% avoid<br>
+      🌊 River blocks movement · 🌉 Bridge crosses it<br>
+      🏴 Banner Fort +2 DEF — move any unit onto it to win!<br>
+      Keys: arrows move cursor, Enter selects, E ends turn.
+    </div>
+  </aside>
+</main>
+<footer>
+  <span>Objective: rout all raiders or seize the Banner Fort (bottom right).</span>
+  <span>By Karan Chhunchha</span>
+</footer>
+<div id="overlay"><div class="box">
+  <h2 id="overTitle">Victory!</h2>
+  <p id="overText"></p>
+  <button id="again">Play Again</button>
+</div></div>
+
+<script src="logic.js"></script>
+<script>
+(function () {
+  'use strict';
+  var T = window.Tactics;
+  var g = T.createGame();
+  var selected = null;
+  var cursor = { x: 0, y: 2 };
+  var soundOn = true;
+  var audio = null;
+
+  var boardEl = document.getElementById('board');
+  var logEl = document.getElementById('log');
+  var selEl = document.getElementById('selInfo');
+  var fcEl = document.getElementById('forecast');
+  var badge = document.getElementById('phaseBadge');
+
+  var TERR_ICON = { '.': '', 'F': '🌲', 'H': '⛰', '~': '🌊', 'B': '🌉', 'X': '🏴' };
+  var TERR_CLASS = { '.': 't-plain', 'F': 't-forest', 'H': 't-hill', '~': 't-river', 'B': 't-bridge', 'X': 't-fort' };
+
+  function beep(freq, dur) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      var o = audio.createOscillator(), gn = audio.createGain();
+      o.frequency.value = freq; o.type = 'triangle';
+      gn.gain.setValueAtTime(0.12, audio.currentTime);
+      gn.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+      o.connect(gn); gn.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + dur);
+    } catch (e) { /* sound is optional */ }
+  }
+
+  function highlights() {
+    var moves = {}, targets = {}, heals = {};
+    if (selected && selected.alive && !selected.acted && g.phase === 'player') {
+      if (!selected.moved) moves = T.reachable(g, selected);
+      T.attackTargets(g, selected).forEach(function (u) { targets[u.x + ',' + u.y] = u; });
+      T.healTargets(g, selected).forEach(function (u) { heals[u.x + ',' + u.y] = u; });
+    }
+    return { moves: moves, targets: targets, heals: heals };
+  }
+
+  function render() {
+    var hl = highlights();
+    boardEl.innerHTML = '';
+    for (var y = 0; y < T.H; y++) {
+      for (var x = 0; x < T.W; x++) {
+        (function (x, y) {
+          var ch = T.terrainChar(x, y);
+          var tile = document.createElement('div');
+          tile.className = 'tile ' + TERR_CLASS[ch];
+          var k = x + ',' + y;
+          if (hl.moves[k]) tile.className += ' move';
+          if (hl.targets[k]) tile.className += ' target';
+          if (hl.heals[k]) tile.className += ' heal';
+          if (selected && selected.x === x && selected.y === y) tile.className += ' selected';
+          if (cursor.x === x && cursor.y === y) tile.className += ' cursor';
+          tile.title = T.terrainAt(x, y).name;
+          tile.innerHTML = '<div class="terr">' + TERR_ICON[ch] + '</div>';
+          var u = T.unitAt(g, x, y);
+          if (u) {
+            var pct = Math.round(100 * u.hp / u.maxHp);
+            var el = document.createElement('div');
+            el.className = 'unit ' + u.side + (u.acted ? ' done' : '');
+            el.textContent = T.CLASSES[u.cls].glyph;
+            el.title = u.name + ' — ' + T.CLASSES[u.cls].label + ' ' + u.hp + '/' + u.maxHp + ' HP';
+            tile.appendChild(el);
+            var nm = document.createElement('div');
+            nm.className = 'uname'; nm.textContent = u.name;
+            tile.appendChild(nm);
+            var bar = document.createElement('div');
+            bar.className = 'hpbar' + (pct <= 35 ? ' low' : '');
+            bar.innerHTML = '<i style="width:' + pct + '%"></i>';
+            tile.appendChild(bar);
+          }
+          tile.addEventListener('click', function () { onTile(x, y); });
+          tile.addEventListener('mouseenter', function () { onHover(x, y); });
+          boardEl.appendChild(tile);
+        })(x, y);
+      }
+    }
+    document.getElementById('pAlive').textContent = T.aliveCount(g, 'player');
+    document.getElementById('eAlive').textContent = T.aliveCount(g, 'enemy');
+    document.getElementById('pHp').textContent = T.totalHp(g, 'player');
+    document.getElementById('eHp').textContent = T.totalHp(g, 'enemy');
+    badge.textContent = g.winner
+      ? (g.winner === 'player' ? '🏆 Victory' : '☠ Defeat')
+      : 'Round ' + g.round + ' · ' + (g.phase === 'player' ? 'Your move' : 'Raiders move');
+    logEl.innerHTML = g.log.slice(-30).map(function (l) {
+      return '<div>' + l.replace(/</g, '&lt;') + '</div>';
+    }).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+    describeSelected();
+    if (g.winner) {
+      document.getElementById('overTitle').textContent =
+        g.winner === 'player' ? '🏆 Victory!' : '☠ Defeat';
+      document.getElementById('overText').textContent = g.winner === 'player'
+        ? 'The banner flies over the ford again. Won in round ' + g.round + ' with ' +
+          T.aliveCount(g, 'player') + ' units standing.'
+        : 'The raiders hold the ford… this time. Regroup and try again, Commander.';
+      document.getElementById('overlay').className = 'show';
+    } else {
+      document.getElementById('overlay').className = '';
+    }
+  }
+
+  function describeSelected() {
+    if (!selected) {
+      selEl.textContent = 'Select a blue unit. Yellow tiles are movement, red rings are attack targets, green rings are allies Tara can heal.';
+      return;
+    }
+    var c = T.CLASSES[selected.cls];
+    var t = T.terrainAt(selected.x, selected.y);
+    selEl.innerHTML = '<b>' + selected.name + '</b> — ' + c.label +
+      ' · HP ' + selected.hp + '/' + selected.maxHp +
+      '<br>ATK ' + c.atk + ' · DEF ' + c.def + ' · Move ' + c.move +
+      ' · Range ' + (c.minR === c.maxR ? c.minR : c.minR + '–' + c.maxR) +
+      (c.heal ? ' · Heal ' + c.heal : '') +
+      '<br>Standing on ' + t.name + (t.def ? ' (+' + t.def + ' DEF, ' + t.avoid + '% avoid)' : '') +
+      (selected.acted ? '<br><i>Done for this round.</i>' : '');
+  }
+
+  function onHover(x, y) {
+    fcEl.textContent = '';
+    if (!selected || selected.acted) return;
+    var u = T.unitAt(g, x, y);
+    if (u && u.side === 'enemy' && T.inRange(selected, u)) {
+      var f = T.forecast(g, selected, u);
+      fcEl.textContent = 'Forecast: ' + f.dmg + ' dmg at ' + f.hit + '%' +
+        (f.kills ? ' — lethal!' : '') +
+        (f.counter ? ' · Counter ' + f.counter.dmg + ' dmg at ' + f.counter.hit + '%' : ' · No counter');
+    }
+  }
+
+  function onTile(x, y) {
+    if (g.winner || g.phase !== 'player') return;
+    cursor = { x: x, y: y };
+    var u = T.unitAt(g, x, y);
+    if (selected && !selected.acted) {
+      if (u && u.side === 'enemy' && T.inRange(selected, u)) {
+        T.applyAttack(g, selected, u);
+        beep(u.alive ? 220 : 140, 0.25);
+        if (selected.acted) selected = null;
+        render(); return;
+      }
+      if (u && u.side === 'player' && u.id !== selected.id &&
+          T.healTargets(g, selected).indexOf(u) >= 0) {
+        T.applyHeal(g, selected, u);
+        beep(660, 0.3);
+        selected = null;
+        render(); return;
+      }
+      if (!u && !selected.moved && T.applyMove(g, selected, x, y)) {
+        beep(440, 0.12);
+        if (g.winner || (T.attackTargets(g, selected).length === 0 &&
+            T.healTargets(g, selected).length === 0)) {
+          // keep selected so the player can still Wait; nothing else to do
+        }
+        render(); return;
+      }
+    }
+    if (u && u.side === 'player') {
+      selected = u;
+      beep(520, 0.08);
+    } else if (u) {
+      selected = u; // inspect enemy
+    } else {
+      selected = null;
+    }
+    render();
+  }
+
+  function endTurn() {
+    if (g.winner || g.phase !== 'player') return;
+    selected = null;
+    beep(180, 0.2);
+    T.enemyTurn(g);
+    render();
+  }
+
+  document.getElementById('endTurn').addEventListener('click', endTurn);
+  document.getElementById('waitBtn').addEventListener('click', function () {
+    if (selected && selected.side === 'player' && !selected.acted) {
+      T.waitUnit(g, selected);
+      selected = null;
+      render();
+    }
+  });
+  function restart() {
+    g = T.createGame(Math.floor(Math.random() * 1e9));
+    selected = null;
+    render();
+  }
+  document.getElementById('restart').addEventListener('click', restart);
+  document.getElementById('again').addEventListener('click', restart);
+  document.getElementById('soundBtn').addEventListener('click', function () {
+    soundOn = !soundOn;
+    this.textContent = soundOn ? '🔊 Sound' : '🔇 Muted';
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    var k = ev.key;
+    if (k === 'ArrowLeft') cursor.x = Math.max(0, cursor.x - 1);
+    else if (k === 'ArrowRight') cursor.x = Math.min(T.W - 1, cursor.x + 1);
+    else if (k === 'ArrowUp') cursor.y = Math.max(0, cursor.y - 1);
+    else if (k === 'ArrowDown') cursor.y = Math.min(T.H - 1, cursor.y + 1);
+    else if (k === 'Enter' || k === ' ') { onTile(cursor.x, cursor.y); ev.preventDefault(); return; }
+    else if (k === 'e' || k === 'E') { endTurn(); return; }
+    else return;
+    ev.preventDefault();
+    render();
+  });
+
+  // Screenshot scenarios: ?shot=1..4 stages a real mid-game state.
+  function stageShot(n) {
+    if (n === 1) {
+      selected = T.unitById(g, 'p3'); // cavalry, full move range shown
+      cursor = { x: 1, y: 4 };
+    } else if (n === 2) {
+      var rana = T.unitById(g, 'p3'), karg = T.unitById(g, 'e5');
+      rana.x = 4; rana.y = 5; rana.moved = true;
+      var asha = T.unitById(g, 'p1'); asha.x = 3; asha.y = 2; asha.hp = 14;
+      var dev = T.unitById(g, 'p2'); dev.x = 2; dev.y = 1;
+      karg.x = 5; karg.y = 5; karg.hp = 11;
+      g.round = 3;
+      g.log.push('Rana charges across the bridge!', 'Asha holds the ford at 14 HP.');
+      selected = rana;
+      cursor = { x: 5, y: 5 };
+      render();
+      onHover(5, 5);
+      return;
+    } else if (n === 3) {
+      T.unitById(g, 'p1').hp = 9;
+      T.unitById(g, 'p3').x = 4; T.unitById(g, 'p3').y = 3;
+      T.unitById(g, 'e1').hp = 13;
+      T.unitById(g, 'e2').x = 4; T.unitById(g, 'e2').y = 1;
+      T.unitById(g, 'p5').x = 1; T.unitById(g, 'p5').y = 2;
+      g.round = 4;
+      g.log.push('Ghor smashes Asha for 6.', 'Vex raids the north bank.', 'Tara can heal Asha — green ring.');
+      selected = T.unitById(g, 'p5');
+      cursor = { x: 1, y: 2 };
+    } else if (n === 4) {
+      T.unitById(g, 'e1').alive = false; T.unitById(g, 'e1').hp = 0;
+      T.unitById(g, 'e3').alive = false; T.unitById(g, 'e3').hp = 0;
+      var cav = T.unitById(g, 'p3'); cav.x = 5; cav.y = 5;
+      T.unitById(g, 'p1').x = 3; T.unitById(g, 'p1').y = 3;
+      g.round = 6;
+      g.log.push('Rana seizes the Banner Fort!');
+      cav.x = 5; cav.y = 5;
+      // banner fort tile is (5,5)
+      T.checkWinner(g);
+      selected = cav;
+    }
+    render();
+  }
+
+  var shot = new URLSearchParams(location.search).get('shot');
+  if (shot) stageShot(parseInt(shot, 10));
+  else render();
+})();
+</script>
+</body>
+</html>
