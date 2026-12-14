@@ -37,13 +37,16 @@ const dossier = {
   features: [
     'Dijkstra movement over terrain costs; enemies block, allies can be passed',
     'Deterministic seeded combat with hit rolls, counters and terrain avoid',
-    'Enemy AI scores every reachable tile/target by expected damage and kill value',
-    'Battle log, HP bars, score cards, victory/defeat overlay, optional sound',
+    'Enemy AI: expected damage, focus-fire on healer/mage, finish wounded, avoid suicidal counters and threatened tiles, fort guard, wounded retreat',
+    'Danger-zone overlay from real movement+range threat map, hover path preview',
+    'Story/Normal/Hard difficulty, undo-move, S/A/B/C/D victory grade',
+    'Battle log, HP bars, score cards, victory/defeat overlay, optional sound, CSS monsoon rain',
+    'Hardened: CSP, escaped rendering, phase/side-validated actions, loopback-only allowlisted static server',
     'Fully offline static files, zero network requests',
   ],
   entry: 'game/index.html',
   logic: 'game/logic.js',
-  tests: 'tests/test_logic.js (15 tests, node tests/test_logic.js)',
+  tests: 'tests/test_logic.js (21 tests, node tests/test_logic.js)',
   screenshots,
 };
 

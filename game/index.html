@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
 <title>Monsoon Banner — Tactics of the Flooded Ford</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -80,9 +81,38 @@
   #overlay h2 { font-size: 46px; color: #ffd97a; margin-bottom: 10px; }
   #overlay p { margin-bottom: 20px; font-size: 17px; }
   footer { max-width: 1180px; margin: 12px auto 0; font-size: 13px; color: #9fc3ae; display: flex; justify-content: space-between; }
+  /* Monsoon rain: two drifting streak layers, pure CSS, no assets. */
+  .rain, .rain::after {
+    position: fixed; inset: -60px; pointer-events: none; z-index: 1; opacity: .35;
+    background-image: repeating-linear-gradient(105deg, transparent 0 46px, rgba(190,225,255,.5) 46px 47px, transparent 47px 92px);
+    background-size: 220px 220px; animation: rainfall .55s linear infinite;
+  }
+  .rain::after { content: ''; opacity: .5; background-size: 150px 150px; animation-duration: .38s; }
+  @keyframes rainfall { from { background-position: 0 -220px; } to { background-position: -56px 0; } }
+  @media (prefers-reduced-motion: reduce) { .rain, .rain::after { animation: none; } }
+  main, header, footer { position: relative; z-index: 2; }
+  .tile.danger { box-shadow: inset 0 0 0 100px rgba(255, 60, 40, .30); }
+  .tile.path::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    background: #fff7c4; border: 2px solid #b9822a; z-index: 2;
+  }
+  select {
+    font-family: inherit; font-size: 15px; font-weight: bold; cursor: pointer;
+    border: 1px solid #d9a441; border-radius: 10px; padding: 10px;
+    background: #123c33; color: #f3ead2;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .grade { font-size: 64px; color: #ffd97a; text-shadow: 0 3px 0 #6b4a12; line-height: 1; }
+  @media (max-width: 980px) {
+    main { grid-template-columns: 1fr; }
+    #board { grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(6, 11vw); }
+    h1 { font-size: 26px; }
+  }
 </style>
 </head>
 <body>
+<div class="rain" aria-hidden="true"></div>
 <header>
   <h1>🏴 Monsoon Banner<small>TACTICS OF THE FLOODED FORD</small></h1>
   <div class="badge" id="phaseBadge">Round 1 · Your move</div>
@@ -103,6 +133,13 @@
       <div class="btns" style="margin-top:10px">
         <button id="endTurn">End Turn ▶</button>
         <button id="waitBtn" class="ghost">Wait</button>
+        <button id="undoBtn" class="ghost" disabled>↩ Undo move</button>
+        <button id="dangerBtn" class="ghost" aria-pressed="false">☠ Danger zone</button>
+        <select id="difficulty" aria-label="Difficulty">
+          <option value="story">Story</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
+        </select>
         <button id="restart" class="ghost">Restart</button>
         <button id="soundBtn" class="ghost">🔊 Sound</button>
       </div>
@@ -116,7 +153,8 @@
       🌲 Forest +1 DEF, 15% avoid · ⛰ Hill +1 DEF, 10% avoid<br>
       🌊 River blocks movement · 🌉 Bridge crosses it<br>
       🏴 Banner Fort +2 DEF — move any unit onto it to win!<br>
-      Keys: arrows move cursor, Enter selects, E ends turn.
+      ☠ Danger zone shades every tile raiders can strike next turn.<br>
+      Keys: arrows move cursor, Enter selects, E ends turn, U undoes a move.
     </div>
   </aside>
 </main>
@@ -125,6 +163,7 @@
   <span>By Karan Chhunchha</span>
 </footer>
 <div id="overlay"><div class="box">
+  <div class="grade" id="overGrade"></div>
   <h2 id="overTitle">Victory!</h2>
   <p id="overText"></p>
   <button id="again">Play Again</button>
@@ -140,6 +179,28 @@
   var cursor = { x: 0, y: 2 };
   var soundOn = true;
   var audio = null;
+  var showDanger = false;
+  var hoverPath = {};
+  var undoStack = []; // snapshots taken before each player move
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function snapshot() {
+    undoStack.push(JSON.stringify({ units: g.units, log: g.log, seed: g.seed, round: g.round }));
+    if (undoStack.length > 40) undoStack.shift();
+  }
+  function undoMove() {
+    var raw = undoStack.pop();
+    if (!raw || g.winner || g.phase !== 'player') return;
+    var s = JSON.parse(raw);
+    g.units = s.units; g.log = s.log; g.seed = s.seed; g.round = s.round;
+    selected = null; hoverPath = {};
+    beep(330, 0.1);
+    render();
+  }
 
   var boardEl = document.getElementById('board');
   var logEl = document.getElementById('log');
@@ -175,7 +236,9 @@
 
   function render() {
     var hl = highlights();
-    boardEl.innerHTML = '';
+    var danger = showDanger && !g.winner ? T.threatTiles(g, 'enemy') : {};
+    document.getElementById('undoBtn').disabled = undoStack.length === 0;
+    boardEl.textContent = '';
     for (var y = 0; y < T.H; y++) {
       for (var x = 0; x < T.W; x++) {
         (function (x, y) {
@@ -183,13 +246,19 @@
           var tile = document.createElement('div');
           tile.className = 'tile ' + TERR_CLASS[ch];
           var k = x + ',' + y;
+          if (danger[k]) tile.className += ' danger';
           if (hl.moves[k]) tile.className += ' move';
+          if (hoverPath[k]) tile.className += ' path';
           if (hl.targets[k]) tile.className += ' target';
           if (hl.heals[k]) tile.className += ' heal';
           if (selected && selected.x === x && selected.y === y) tile.className += ' selected';
           if (cursor.x === x && cursor.y === y) tile.className += ' cursor';
           tile.title = T.terrainAt(x, y).name;
-          tile.innerHTML = '<div class="terr">' + TERR_ICON[ch] + '</div>';
+          tile.setAttribute('role', 'button');
+          tile.setAttribute('aria-label', T.terrainAt(x, y).name + ' ' + (x + 1) + ',' + (y + 1));
+          var terr = document.createElement('div');
+          terr.className = 'terr'; terr.textContent = TERR_ICON[ch];
+          tile.appendChild(terr);
           var u = T.unitAt(g, x, y);
           if (u) {
             var pct = Math.round(100 * u.hp / u.maxHp);
@@ -203,7 +272,9 @@
             tile.appendChild(nm);
             var bar = document.createElement('div');
             bar.className = 'hpbar' + (pct <= 35 ? ' low' : '');
-            bar.innerHTML = '<i style="width:' + pct + '%"></i>';
+            var fill = document.createElement('i');
+            fill.style.width = pct + '%';
+            bar.appendChild(fill);
             tile.appendChild(bar);
           }
           tile.addEventListener('click', function () { onTile(x, y); });
@@ -220,16 +291,20 @@
       ? (g.winner === 'player' ? '🏆 Victory' : '☠ Defeat')
       : 'Round ' + g.round + ' · ' + (g.phase === 'player' ? 'Your move' : 'Raiders move');
     logEl.innerHTML = g.log.slice(-30).map(function (l) {
-      return '<div>' + l.replace(/</g, '&lt;') + '</div>';
+      return '<div>' + esc(l) + '</div>';
     }).join('');
     logEl.scrollTop = logEl.scrollHeight;
     describeSelected();
     if (g.winner) {
       document.getElementById('overTitle').textContent =
         g.winner === 'player' ? '🏆 Victory!' : '☠ Defeat';
+      var result = T.scoreGame(g);
+      document.getElementById('overGrade').textContent =
+        g.winner === 'player' ? result.grade : '';
       document.getElementById('overText').textContent = g.winner === 'player'
         ? 'The banner flies over the ford again. Won in round ' + g.round + ' with ' +
-          T.aliveCount(g, 'player') + ' units standing.'
+          T.aliveCount(g, 'player') + ' units standing. Score ' + result.score +
+          ' (' + T.DIFFICULTY[g.difficulty].label + ').'
         : 'The raiders hold the ford… this time. Regroup and try again, Commander.';
       document.getElementById('overlay').className = 'show';
     } else {
@@ -244,7 +319,7 @@
     }
     var c = T.CLASSES[selected.cls];
     var t = T.terrainAt(selected.x, selected.y);
-    selEl.innerHTML = '<b>' + selected.name + '</b> — ' + c.label +
+    selEl.innerHTML = '<b>' + esc(selected.name) + '</b> — ' + esc(c.label) +
       ' · HP ' + selected.hp + '/' + selected.maxHp +
       '<br>ATK ' + c.atk + ' · DEF ' + c.def + ' · Move ' + c.move +
       ' · Range ' + (c.minR === c.maxR ? c.minR : c.minR + '–' + c.maxR) +
@@ -255,6 +330,14 @@
 
   function onHover(x, y) {
     fcEl.textContent = '';
+    var before = Object.keys(hoverPath).sort().join('|');
+    hoverPath = {};
+    if (selected && !selected.moved && !selected.acted && g.phase === 'player') {
+      var path = T.pathTo(g, selected, x, y);
+      if (path) path.forEach(function (p) { hoverPath[p.x + ',' + p.y] = true; });
+    }
+    // Re-render only when the path actually changed (avoids hover loops).
+    if (Object.keys(hoverPath).sort().join('|') !== before) render();
     if (!selected || selected.acted) return;
     var u = T.unitAt(g, x, y);
     if (u && u.side === 'enemy' && T.inRange(selected, u)) {
@@ -283,7 +366,10 @@
         selected = null;
         render(); return;
       }
-      if (!u && !selected.moved && T.applyMove(g, selected, x, y)) {
+      if (!u && !selected.moved && T.reachable(g, selected)[x + ',' + y]) {
+        snapshot();
+        T.applyMove(g, selected, x, y);
+        hoverPath = {};
         beep(440, 0.12);
         if (g.winner || (T.attackTargets(g, selected).length === 0 &&
             T.healTargets(g, selected).length === 0)) {
@@ -306,6 +392,8 @@
   function endTurn() {
     if (g.winner || g.phase !== 'player') return;
     selected = null;
+    undoStack = []; // committed: no undo across the enemy phase
+    hoverPath = {};
     beep(180, 0.2);
     T.enemyTurn(g);
     render();
@@ -320,10 +408,21 @@
     }
   });
   function restart() {
-    g = T.createGame(Math.floor(Math.random() * 1e9));
+    var diff = document.getElementById('difficulty').value;
+    g = T.createGame(Math.floor(Math.random() * 1e9), diff);
     selected = null;
+    undoStack = [];
+    hoverPath = {};
     render();
   }
+  document.getElementById('undoBtn').addEventListener('click', undoMove);
+  document.getElementById('dangerBtn').addEventListener('click', function () {
+    showDanger = !showDanger;
+    this.setAttribute('aria-pressed', String(showDanger));
+    this.textContent = showDanger ? '☠ Danger: on' : '☠ Danger zone';
+    render();
+  });
+  document.getElementById('difficulty').addEventListener('change', restart);
   document.getElementById('restart').addEventListener('click', restart);
   document.getElementById('again').addEventListener('click', restart);
   document.getElementById('soundBtn').addEventListener('click', function () {
@@ -339,6 +438,7 @@
     else if (k === 'ArrowDown') cursor.y = Math.min(T.H - 1, cursor.y + 1);
     else if (k === 'Enter' || k === ' ') { onTile(cursor.x, cursor.y); ev.preventDefault(); return; }
     else if (k === 'e' || k === 'E') { endTurn(); return; }
+    else if (k === 'u' || k === 'U') { undoMove(); return; }
     else return;
     ev.preventDefault();
     render();
@@ -348,6 +448,7 @@
   function stageShot(n) {
     if (n === 1) {
       selected = T.unitById(g, 'p3'); // cavalry, full move range shown
+      showDanger = true; // danger zone + move range in one frame
       cursor = { x: 1, y: 4 };
     } else if (n === 2) {
       var rana = T.unitById(g, 'p3'), karg = T.unitById(g, 'e5');

@@ -44,17 +44,27 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
+  // How much the raiders value killing each class (healer first: deny sustain).
+  var TARGET_VALUE = { healer: 38, mage: 30, archer: 26, cavalry: 22, spear: 16, brute: 16, raider: 20, hexer: 28 };
+  var DIFFICULTY = {
+    story:  { label: 'Story',  enemyAtk: -1, enemyHp: -3 },
+    normal: { label: 'Normal', enemyAtk: 0,  enemyHp: 0 },
+    hard:   { label: 'Hard',   enemyAtk: 2,  enemyHp: 4 }
+  };
+
   function makeUnit(id, side, cls, name, x, y) {
     var c = CLASSES[cls];
     return {
       id: id, side: side, cls: cls, name: name, x: x, y: y,
-      hp: c.hp, maxHp: c.hp, moved: false, acted: false, alive: true
+      hp: c.hp, maxHp: c.hp, atkBonus: 0, moved: false, acted: false, alive: true
     };
   }
 
-  function createGame(seed) {
+  function createGame(seed, difficulty) {
+    var diff = DIFFICULTY[difficulty] ? difficulty : 'normal';
     var g = {
       seed: (seed == null ? 20261214 : seed) >>> 0,
+      difficulty: diff,
       round: 1, phase: 'player', winner: null,
       units: [
         makeUnit('p1', 'player', 'spear', 'Asha', 0, 2),
@@ -70,6 +80,13 @@
       ],
       log: ['Round 1 — Hold the ford. Seize the Banner Fort or rout the raiders.']
     };
+    var mod = DIFFICULTY[diff];
+    g.units.forEach(function (u) {
+      if (u.side !== 'enemy') return;
+      u.atkBonus = mod.enemyAtk;
+      u.maxHp = Math.max(1, u.maxHp + mod.enemyHp);
+      u.hp = u.maxHp;
+    });
     return g;
   }
 
@@ -77,7 +94,10 @@
     if (x < 0 || y < 0 || x >= W || y >= H) return null;
     return TERRAIN[MAP[y][x]];
   }
-  function terrainChar(x, y) { return MAP[y][x]; }
+  function terrainChar(x, y) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    return MAP[y][x];
+  }
   function unitById(g, id) {
     for (var i = 0; i < g.units.length; i++) if (g.units[i].id === id) return g.units[i];
     return null;
@@ -93,6 +113,7 @@
   function key(x, y) { return x + ',' + y; }
 
   // Dijkstra over terrain costs. Enemies block; allies can be passed but not stopped on.
+  // Each tile remembers its parent so the UI can draw the exact path preview.
   function reachable(g, unit) {
     var budget = CLASSES[unit.cls].move;
     var best = {}, out = {}, queue = [{ x: unit.x, y: unit.y, cost: 0 }];
@@ -112,9 +133,49 @@
         if (best[k] != null && best[k] <= nc) continue;
         best[k] = nc;
         queue.push({ x: nx, y: ny, cost: nc });
-        if (!occ) out[k] = { x: nx, y: ny, cost: nc };
+        if (!occ) out[k] = { x: nx, y: ny, cost: nc, from: key(cur.x, cur.y) };
       }
     }
+    return out;
+  }
+
+  // Ordered tiles from the unit to (x,y) along the cheapest route, or null.
+  function pathTo(g, unit, x, y) {
+    var reach = reachable(g, unit), k = key(x, y);
+    if (!reach[k]) return null;
+    var path = [], guard = 0;
+    while (k !== key(unit.x, unit.y) && guard++ < 64) {
+      var node = reach[k];
+      if (!node) return null;
+      path.unshift({ x: node.x, y: node.y });
+      k = node.from;
+    }
+    return path;
+  }
+
+  // Every tile `side` could attack next turn: reachable tile + weapon range.
+  // Powers the danger-zone overlay and the AI's exposure penalty.
+  function threatTiles(g, side) {
+    var out = {};
+    g.units.forEach(function (u) {
+      if (!u.alive || u.side !== side) return;
+      var c = CLASSES[u.cls];
+      var spots = reachable(g, u);
+      spots[key(u.x, u.y)] = { x: u.x, y: u.y, cost: 0 };
+      Object.keys(spots).forEach(function (k) {
+        var s = spots[k];
+        for (var dx = -c.maxR; dx <= c.maxR; dx++) {
+          for (var dy = -c.maxR; dy <= c.maxR; dy++) {
+            var d = Math.abs(dx) + Math.abs(dy);
+            if (d < c.minR || d > c.maxR) continue;
+            var tx = s.x + dx, ty = s.y + dy;
+            if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+            var tk = key(tx, ty);
+            out[tk] = (out[tk] || 0) + 1;
+          }
+        }
+      });
+    });
     return out;
   }
 
@@ -139,13 +200,13 @@
   function forecast(g, attacker, defender) {
     var a = CLASSES[attacker.cls], d = CLASSES[defender.cls];
     var dt = terrainAt(defender.x, defender.y);
-    var dmg = Math.max(1, a.atk - d.def - dt.def);
+    var dmg = Math.max(1, a.atk + (attacker.atkBonus || 0) - d.def - dt.def);
     var hit = Math.max(30, Math.min(100, a.hit - dt.avoid));
     var counter = null;
     if (inRange(defender, attacker)) {
       var at = terrainAt(attacker.x, attacker.y);
       counter = {
-        dmg: Math.max(1, d.atk - a.def - at.def),
+        dmg: Math.max(1, d.atk + (defender.atkBonus || 0) - a.def - at.def),
         hit: Math.max(30, Math.min(100, d.hit - at.avoid))
       };
     }
@@ -190,7 +251,10 @@
   }
 
   function applyAttack(g, attacker, defender) {
-    if (attacker.acted || !defender.alive || !inRange(attacker, defender)) return null;
+    // Only the side whose phase it is may attack, and never its own side.
+    if (g.winner || g.phase !== attacker.side) return null;
+    if (!attacker.alive || attacker.acted || !defender.alive) return null;
+    if (defender.side === attacker.side || !inRange(attacker, defender)) return null;
     var events = [];
     strike(g, attacker, defender, events);
     attacker.acted = true; attacker.moved = true;
@@ -204,6 +268,8 @@
 
   function applyHeal(g, healer, target) {
     var amount = CLASSES[healer.cls].heal;
+    if (g.winner || g.phase !== healer.side || !healer.alive || !target.alive) return 0;
+    if (target.side !== healer.side || target.id === healer.id) return 0;
     if (!amount || healer.acted || dist(healer, target) !== 1 || target.hp >= target.maxHp) return 0;
     var healed = Math.min(amount, target.maxHp - target.hp);
     target.hp += healed;
@@ -213,8 +279,18 @@
   }
 
   function waitUnit(g, unit) {
+    if (g.winner || g.phase !== unit.side || !unit.alive || unit.acted) return false;
     unit.moved = true; unit.acted = true;
     g.log.push(unit.name + ' holds position.');
+    return true;
+  }
+
+  // End-of-battle grade: speed, survivors and remaining HP all count.
+  function scoreGame(g) {
+    var alive = aliveCount(g, 'player'), hp = totalHp(g, 'player');
+    var score = Math.max(0, 1000 - (g.round - 1) * 90 + alive * 120 + hp * 4);
+    var grade = score >= 1500 ? 'S' : score >= 1250 ? 'A' : score >= 1000 ? 'B' : score >= 750 ? 'C' : 'D';
+    return { score: score, grade: grade };
   }
 
   // Enemy AI: pick the reachable tile + target with the best expected value.
@@ -227,22 +303,41 @@
       if (!foe.alive || g.winner) return;
       var spots = reachable(g, foe);
       spots[key(foe.x, foe.y)] = { x: foe.x, y: foe.y, cost: 0 };
+      // Threat map is recomputed per raider: earlier raiders may have
+      // killed or displaced the defenders who threatened a tile.
+      var threat = threatTiles(g, 'player');
+      // Fort defence: if a defender could seize the fort soon, guard it.
+      var fort = { x: 5, y: 5 };
+      var fortDanger = g.units.some(function (u) {
+        return u.alive && u.side === 'player' && dist(u, fort) <= CLASSES[u.cls].move + 2;
+      });
       var bestPlan = null;
       Object.keys(spots).forEach(function (k) {
         var s = spots[k];
-        var ghost = { x: s.x, y: s.y, cls: foe.cls };
+        var terr = terrainAt(s.x, s.y);
+        var exposure = threat[key(s.x, s.y)] || 0;
+        var safety = terr.def * 4 + terr.avoid / 5 - exposure * 7;
+        if (fortDanger) safety += Math.max(0, 14 - dist(s, fort) * 3);
+        // Wounded raiders with no kill available prefer safe ground.
+        if (foe.hp <= foe.maxHp * 0.35) safety += terr.def * 5 - exposure * 6;
         g.units.forEach(function (target) {
           if (!target.alive || target.side !== 'player') return;
           var d = Math.abs(s.x - target.x) + Math.abs(s.y - target.y);
           var c = CLASSES[foe.cls];
           var score;
           if (d >= c.minR && d <= c.maxR) {
-            var f = forecast(g, { cls: foe.cls, x: s.x, y: s.y }, target);
-            score = 100 + f.dmg * f.hit / 10 + (f.kills ? 60 : 0) -
-              (f.counter ? f.counter.dmg * f.counter.hit / 20 : 0) +
-              terrainAt(s.x, s.y).def * 3;
+            var f = forecast(g, { cls: foe.cls, x: s.x, y: s.y, atkBonus: foe.atkBonus }, target);
+            var expected = Math.min(f.dmg, target.hp) * f.hit / 100;
+            score = 100 + expected * 9
+              + (TARGET_VALUE[target.cls] || 15)          // focus healer/mage first
+              + (1 - target.hp / target.maxHp) * 26       // finish the wounded
+              + (f.kills ? 55 + (TARGET_VALUE[target.cls] || 15) : 0)
+              - Math.max(0, f.dmg - target.hp) * 1.5      // wasted overkill
+              - (f.counter ? f.counter.dmg * f.counter.hit / 14 : 0)
+              - (f.counter && f.counter.dmg >= foe.hp ? 70 : 0) // suicidal counter
+              + safety;
           } else {
-            score = 40 - d * 4 + terrainAt(s.x, s.y).def * 2;
+            score = 40 - d * 4 + safety + (TARGET_VALUE[target.cls] || 15) / 6;
           }
           if (!bestPlan || score > bestPlan.score) {
             bestPlan = { score: score, x: s.x, y: s.y, target: target, canHit: d >= c.minR && d <= c.maxR };
@@ -281,9 +376,10 @@
   }
 
   var api = {
-    W: W, H: H, MAP: MAP, TERRAIN: TERRAIN, CLASSES: CLASSES,
+    W: W, H: H, MAP: MAP, TERRAIN: TERRAIN, CLASSES: CLASSES, DIFFICULTY: DIFFICULTY,
     createGame: createGame, terrainAt: terrainAt, terrainChar: terrainChar,
     unitById: unitById, unitAt: unitAt, dist: dist, reachable: reachable,
+    pathTo: pathTo, threatTiles: threatTiles, scoreGame: scoreGame,
     inRange: inRange, attackTargets: attackTargets, healTargets: healTargets,
     forecast: forecast, applyMove: applyMove, applyAttack: applyAttack,
     applyHeal: applyHeal, waitUnit: waitUnit, enemyTurn: enemyTurn,

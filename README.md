@@ -27,10 +27,22 @@ reachable tile and target before it strikes.
 - **Classes** — archers strike only at range 2, mages hit hard at range 1–2,
   cavalry moves 6, the healer restores 9 HP to an adjacent ally.
 - **Forecasts** — hover a target to see damage, hit chance, lethality and the
-  counterattack before you commit.
+  counterattack before you commit. Hover a move tile to preview the exact path.
+- **Danger zone** — toggle ☠ to shade every tile the raiders can strike next
+  turn, computed from real movement + weapon range.
+- **Raider AI** — scores every reachable tile/target by expected damage,
+  focus-fires the healer and mage, finishes the wounded, avoids suicidal
+  counters and threatened tiles, guards the fort, and retreats wounded
+  raiders onto safe terrain.
+- **Difficulty** — Story / Normal / Hard scales raider attack and HP.
+- **Undo** — take back a move before you commit to End Turn (key U).
+- **Victory grade** — S/A/B/C/D from speed, survivors and remaining HP.
 - **Deterministic combat** — seeded rolls, counters, HP bars, battle log,
-  score cards, victory/defeat overlay, optional WebAudio sound.
+  score cards, victory/defeat overlay, optional WebAudio sound, CSS rain.
 - **Keyboard** — arrow keys move the cursor, Enter selects, E ends the turn.
+- **Hardened** — CSP, escaped log rendering, phase/side-validated actions
+  (no friendly fire), and a loopback-only static server that serves only
+  `game/` and `screenshots/` with security headers.
 
 ## Run it
 
@@ -38,7 +50,7 @@ Open `game/index.html` in Chrome — no build, no network. Or:
 
 ```sh
 node serve.ts        # http://localhost:8077/
-node tests/test_logic.js   # 15 logic tests
+node tests/test_logic.js   # 21 logic tests
 node main.ts         # writes out/dossier.json with screenshots
 ```
 
@@ -46,7 +58,7 @@ node main.ts         # writes out/dossier.json with screenshots
 
 - `game/index.html` — UI, rendering, input, sound, screenshot scenarios
 - `game/logic.js` — pure tactics engine (movement, combat, AI), DOM-free
-- `tests/test_logic.js` — 15 tests including a full simulated battle
+- `tests/test_logic.js` — 21 tests including a full simulated battle
 - `screenshots/` — 4 real renders (`?shot=1..4` stages each scene)
 - `main.ts` — dossier generator · `serve.ts` — local static server
 

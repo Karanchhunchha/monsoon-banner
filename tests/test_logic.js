@@ -171,4 +171,70 @@ test('full simulated battle terminates with a winner', () => {
   console.log('   simulated winner:', g.winner, 'in round', g.round);
 });
 
+test('friendly fire and wrong-phase actions are refused', () => {
+  const g = T.createGame(42);
+  const asha = T.unitById(g, 'p1'), dev = T.unitById(g, 'p2');
+  dev.x = 1; dev.y = 2; // adjacent ally
+  assert.strictEqual(T.applyAttack(g, asha, dev), null, 'no friendly fire');
+  const karg = T.unitById(g, 'e5');
+  asha.x = 5; asha.y = 3;
+  assert.strictEqual(T.applyAttack(g, karg, asha), null, 'enemy cannot act in player phase');
+  const tara = T.unitById(g, 'p5');
+  karg.hp = 5; tara.x = 5; tara.y = 4;
+  assert.strictEqual(T.applyHeal(g, tara, karg), 0, 'cannot heal an enemy');
+  assert.strictEqual(T.waitUnit(g, karg), false, 'enemy cannot wait in player phase');
+  assert.strictEqual(T.terrainChar(-1, 99), null, 'out of bounds is safe');
+});
+
+test('pathTo returns the cheapest route across the bridge', () => {
+  const g = T.createGame(42);
+  const rana = T.unitById(g, 'p3'); // cavalry move 6 at 1,4
+  const path = T.pathTo(g, rana, 3, 3); // south bridge tile
+  assert.ok(path && path.length >= 3);
+  assert.deepStrictEqual(path[path.length - 1], { x: 3, y: 3 });
+  assert.strictEqual(T.pathTo(g, rana, 4, 1), null, 'river tile has no path');
+});
+
+test('threatTiles covers tiles raiders can strike next turn', () => {
+  const g = T.createGame(42);
+  const threat = T.threatTiles(g, 'enemy');
+  assert.ok(Object.keys(threat).length > 10, 'broad threat zone');
+  assert.ok(!threat['0,2'], 'own back line is safe on round 1');
+});
+
+test('difficulty scales raider attack and HP, invalid falls back', () => {
+  const hard = T.createGame(1, 'hard');
+  const ghor = T.unitById(hard, 'e1');
+  assert.strictEqual(ghor.atkBonus, 2);
+  assert.strictEqual(ghor.maxHp, 32);
+  const story = T.createGame(1, 'story');
+  assert.strictEqual(T.unitById(story, 'e1').atkBonus, -1);
+  assert.strictEqual(T.createGame(1, 'bogus').difficulty, 'normal');
+  const asha = T.unitById(hard, 'p1');
+  asha.x = 6; asha.y = 2;
+  const f = T.forecast(hard, ghor, asha); // brute atk 9+2 vs def 3, plain
+  assert.strictEqual(f.dmg, 8);
+});
+
+test('AI focus-fires the healer over a healthy spearman', () => {
+  const g = T.createGame(5);
+  // Isolate: only Karg acts meaningfully; others parked far west edge dead.
+  g.units.forEach(u => { if (u.side === 'enemy' && u.id !== 'e5') { u.alive = false; u.hp = 0; } });
+  const karg = T.unitById(g, 'e5'); karg.x = 4; karg.y = 3;
+  const asha = T.unitById(g, 'p1'); asha.x = 3; asha.y = 3; // adjacent west
+  const tara = T.unitById(g, 'p5'); tara.x = 5; tara.y = 3; // adjacent east
+  const before = { asha: asha.hp, tara: tara.hp };
+  T.enemyTurn(g);
+  assert.ok(tara.hp < before.tara || !tara.alive, 'healer was targeted');
+  assert.strictEqual(asha.hp, before.asha, 'spearman ignored');
+});
+
+test('scoreGame grades a fast clean win S', () => {
+  const g = T.createGame(42);
+  g.round = 4;
+  const s = T.scoreGame(g);
+  assert.strictEqual(s.grade, 'S');
+  assert.ok(s.score >= 1500);
+});
+
 console.log('\n' + passed + '/' + passed + ' tests passed');
